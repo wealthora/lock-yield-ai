@@ -1,0 +1,308 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KitePay Private Partner API",
+    "version": "1.0.0-draft",
+    "description": "Generated from the uploaded KitePay source archive. Routes are implemented in source, but partner API operations are currently globally disabled by a rate-limit approval gate. Transfer requests are request records only; settlement and wallet balance changes are disabled."
+  },
+  "servers": [
+    {
+      "url": "https://{kitepayHost}",
+      "description": "Replace with the deployed KitePay host; no production base URL was established from the source archive.",
+      "variables": {
+        "kitepayHost": {
+          "default": "your-kitepay-host"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "KitePayHmac": []
+    }
+  ],
+  "paths": {
+    "/api/public/v1/health": {
+      "get": {
+        "security": [],
+        "summary": "Partner API health and enablement status",
+        "responses": {
+          "200": {
+            "description": "Health response; partnerOperationsEnabled is currently false."
+          }
+        }
+      }
+    },
+    "/api/public/v1/customers/link": {
+      "post": {
+        "summary": "Link a partner customer to a KitePay customer",
+        "description": "Requires identity:link. Consumes a one-time link code issued to the signed-in KitePay user; code expiry is 10 minutes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "externalCustomerId",
+                  "linkCode"
+                ],
+                "properties": {
+                  "externalCustomerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[A-Za-z0-9._:@-]+$"
+                  },
+                  "linkCode": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Customer link created."
+          },
+          "400": {
+            "description": "Invalid request or link code."
+          },
+          "401": {
+            "description": "Authentication failed."
+          },
+          "403": {
+            "description": "Partner inactive or missing scope."
+          },
+          "409": {
+            "description": "Replay or customer already linked."
+          },
+          "503": {
+            "description": "Partner API currently disabled or service unavailable."
+          }
+        }
+      }
+    },
+    "/api/public/v1/customers/{externalCustomerId}/wallets": {
+      "get": {
+        "summary": "List linked customer's wallets",
+        "parameters": [
+          {
+            "name": "externalCustomerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Wallet list includes walletId, currency, availableBalance, pendingBalance and status."
+          },
+          "404": {
+            "description": "Customer not linked."
+          },
+          "503": {
+            "description": "Partner API currently disabled or wallet data unavailable."
+          }
+        }
+      }
+    },
+    "/api/public/v1/customers/{externalCustomerId}/transactions": {
+      "get": {
+        "summary": "List linked customer's transactions",
+        "parameters": [
+          {
+            "name": "externalCustomerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USD",
+                "KES",
+                "EUR",
+                "GBP"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transactions and pagination {limit, offset, total}."
+          },
+          "400": {
+            "description": "Invalid customer ID or query."
+          },
+          "404": {
+            "description": "Customer not linked."
+          },
+          "503": {
+            "description": "Partner API currently disabled or transaction data unavailable."
+          }
+        }
+      }
+    },
+    "/api/public/v1/transfers": {
+      "post": {
+        "summary": "Create a partner transfer request",
+        "description": "Requires transfers:request. Creates a partner_transfer_requests record and returns 202. Current code sets status awaiting_provider_contract, settlementEnabled=false and walletChanged=false. It does not move funds.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "externalCustomerId",
+                  "direction",
+                  "amount",
+                  "currency",
+                  "idempotencyKey"
+                ],
+                "properties": {
+                  "externalCustomerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[A-Za-z0-9._:@-]+$"
+                  },
+                  "direction": {
+                    "type": "string",
+                    "enum": [
+                      "deposit",
+                      "withdrawal"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100000000,
+                    "multipleOf": 0.01
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "USD",
+                      "KES",
+                      "EUR",
+                      "GBP"
+                    ]
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Transfer request recorded; no settlement and no wallet change."
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "404": {
+            "description": "Customer not linked."
+          },
+          "409": {
+            "description": "Idempotency conflict."
+          },
+          "422": {
+            "description": "No active wallet for requested currency."
+          },
+          "503": {
+            "description": "Partner API currently disabled or request unavailable."
+          }
+        }
+      }
+    },
+    "/api/public/v1/transfers/{reference}": {
+      "get": {
+        "summary": "Retrieve partner transfer request status",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transfer record, including status, amount, currency, direction, settlementEnabled=false and walletChanged=false."
+          },
+          "404": {
+            "description": "Transfer not found."
+          },
+          "503": {
+            "description": "Partner API currently disabled or request unavailable."
+          }
+        }
+      }
+    },
+    "/api/public/wealthora/webhook": {
+      "post": {
+        "security": [],
+        "summary": "Wealthora webhook receiver (disabled)",
+        "description": "Always returns HTTP 503 WEALTHORA_CONTRACT_REQUIRED. Does not parse or process webhook payloads.",
+        "responses": {
+          "503": {
+            "description": "Webhook contract not yet agreed; do not configure Wealthora to call this endpoint."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "KitePayHmac": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-kitepay-key",
+        "description": "Additional required headers: x-kitepay-timestamp, x-kitepay-nonce, x-kitepay-signature. Signature is HMAC-SHA256 over the canonical request, using the issued API key string as the HMAC key. API key format kp_test_<64 lowercase hex> or kp_live_<64 lowercase hex>."
+      }
+    }
+  }
+}
