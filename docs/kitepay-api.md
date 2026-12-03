@@ -1,9 +1,9 @@
 # KitePay Partner API — Wealthora Integration Reference
 
-**Document status:** Draft reference based on the KitePay OpenAPI draft and private developer guide supplied for this project.
-**Integration status:** Not connected or production-ready. No deployed KitePay API host or successful live integration test was verified.
+**Document status:** Wealthora's signed inbound callback contract is implemented and documented alongside the KitePay draft reference.
+**Integration status:** Not connected or production-ready. KitePay's partner API is disabled in the supplied guide; no deployed KitePay API host or successful live integration test was verified.
 
-This document describes KitePay's partner API as it is represented in the supplied materials. It does **not** define new Wealthora HTTP endpoints. Confirm the API host, transfer direction, settlement contract, and callback contract with KitePay before enabling real transfers.
+This document describes KitePay's partner API as represented in the supplied materials and defines the Wealthora callback contract that KitePay must approve before sending events. Confirm the API host, transfer direction, settlement contract, and callback contract with KitePay before enabling real transfers.
 
 ## Important operational status
 
@@ -118,9 +118,87 @@ An active customer link and wallet in the requested currency are required. The d
 
 Requires `transfers:read`. Returns the partner-owned request with its reference, direction, amount, currency, status, timestamps, `settlementEnabled: false`, and `walletChanged: false`. It reports request status, not proof of money movement.
 
-### `POST /api/public/wealthora/webhook`
+### Wealthora inbound callback: `POST /functions/v1/kitepay-webhook`
 
-**Disabled. Do not configure Wealthora to call this route.** The supplied guide says it returns `503 WEALTHORA_CONTRACT_REQUIRED` and does not process a request body. This inbound route is distinct from KitePay's outbound webhook delivery infrastructure. No partner-facing webhook registration route was identified in the supplied documents.
+Wealthora now has a server-side receiver for KitePay transfer events. It uses HMAC-SHA256, timestamp freshness checks, one-time nonces, rate limiting, strict event mapping, and the existing atomic transfer-event database function. It never trusts a status or amount without matching the existing Wealthora transfer record.
+
+**Project endpoint:** `https://rjbdcucejlsegbgqmoao.supabase.co/functions/v1/kitepay-webhook`
+
+This is a Wealthora endpoint, not the disabled `POST /api/public/wealthora/webhook` route in KitePay's supplied draft. KitePay must confirm it can send this contract before any callbacks are enabled.
+
+#### Signature headers
+
+| Header | Requirement |
+|---|---|
+| `x-wealthora-timestamp` | 10-digit Unix timestamp in seconds; no more than 300 seconds from server time |
+| `x-wealthora-nonce` | UUID, unique for every delivery attempt |
+| `x-wealthora-signature` | Lowercase 64-character hexadecimal HMAC-SHA256 |
+| `content-type` | `application/json` |
+
+The HMAC key is the shared `KITEPAY_INBOUND_WEBHOOK_SECRET`, stored only in Supabase Edge Function secrets. The canonical bytes are the UTF-8 bytes of the following prefix, immediately followed by the **exact raw body bytes**:
+
+```text
+HTTP_METHOD (uppercase)
+PATH_AND_QUERY
+TIMESTAMP
+NONCE
+```
+
+Each displayed line ends with `\n`; there is one `\n` after the nonce before the raw body. Sign the exact request path and query string, the timestamp and nonce header values, and the exact JSON bytes transmitted. Do not parse and re-serialize the body before signing. The function rejects expired timestamps, invalid signatures, reused nonces, bodies larger than 32 KiB, and unsupported events.
+
+#### Event body
+
+`amount` is a decimal string to preserve cents exactly. `externalReference` and `failureReason` are optional except where specified below.
+
+```json
+{
+  "eventId": "kp_evt_2026_00000001",
+  "eventType": "withdrawal.completed",
+  "reference": "KPW-0123456789ABCDEF01",
+  "amount": "1250.50",
+  "currency": "USD",
+  "externalReference": "kp_transfer_0001"
+}
+```
+
+Supported `eventType` values:
+
+| Event | Wealthora action |
+|---|---|
+| `withdrawal.processing` | Mark a reserved withdrawal as processing |
+| `withdrawal.completed` | Finalize the reserved withdrawal |
+| `withdrawal.failed` / `withdrawal.cancelled` | Release the reserved withdrawal; include `failureReason` when available |
+| `deposit.processing` | Mark an initiated deposit as processing |
+| `deposit.completed` | Credit the existing pending deposit request; `externalReference` is required |
+| `deposit.failed` / `deposit.cancelled` | Decline the pending deposit; include `failureReason` when available |
+| `deposit.reversed` | Compensate a previously completed deposit or mark it for reconciliation if funds are no longer available |
+
+`eventId` is the provider's idempotency identifier and must be 8–128 characters using letters, digits, `.`, `_`, `:`, or `-`. `reference` must be a Wealthora reference returned for that transfer. `amount` must be positive with at most two decimal places; only `USD` is currently supported. The transfer reference, amount, currency, direction, current status, and provider event ID are checked again by Wealthora's atomic database function.
+
+For a retry after a timeout, use the same `eventId` and a **new timestamp, nonce, and signature**. Reusing the nonce returns `409`; repeating a previously accepted `eventId` returns the existing result without applying money movement twice.
+
+#### Response behavior
+
+- `200`: event accepted or safely recognized as an idempotent replay; response includes `reference`, resulting `status`, and `requestId`.
+- `400`: invalid JSON or event fields.
+- `401`: missing, expired, or invalid signature.
+- `404`: transfer reference does not exist.
+- `409`: nonce replay or invalid state transition.
+- `413`: body exceeds 32 KiB.
+- `422`: amount, currency, direction, or status does not match the stored transfer.
+- `429`: signed callback rate limit reached; retry with a fresh nonce and backoff.
+- `503`: the signing secret or database service is unavailable; retry with a fresh nonce.
+
+The response includes `Cache-Control: no-store` and a `requestId`. Credentials, raw callback bodies, and signature values are not written to logs.
+
+#### Required setup
+
+1. Configure the `KITEPAY_INBOUND_WEBHOOK_SECRET` secret in Supabase, then provide the same value to KitePay through its secure partner configuration. Never put it in Wealthora's frontend or source control.
+2. Ask KitePay to enable its partner API and confirm that it can deliver the event schema and HMAC contract above to the Wealthora endpoint.
+3. Use a KitePay sandbox host and test credential first. The supplied KitePay guide currently says partner operations and its inbound webhook are disabled.
+4. Do not enable the KitePay payment method or accept production transfers until signature, replay, timeout, failure, reversal, and reconciliation tests pass in the sandbox.
+
+This implements KitePay-to-Wealthora callbacks only. Wealthora-to-KitePay signed delivery, partner API calls, customer linking, and user/admin transfer screens still require KitePay's deployed host, credentials, and confirmation of the provider contract.
 
 ## Response and error format
 
@@ -166,6 +244,7 @@ The presence of the coordination schema in Wealthora does not mean the user-faci
 - Parsed the supplied OpenAPI JSON and reviewed the supplied private developer guide.
 - Cross-checked the documented currencies and integration boundary against the existing Wealthora migration.
 - Confirmed that no KitePay API client or Edge Function is currently present in Wealthora's source tree.
-- **Not performed:** live KitePay calls, credential validation, sandbox transfers, webhook tests, or end-to-end integration tests. A production endpoint and working partner credentials were not supplied, and the uploaded guide says the API is disabled.
+- Added the Wealthora callback endpoint and contract; automated signature tests and deployed endpoint checks are tracked separately below.
+- **Not performed:** live KitePay calls, credential validation, sandbox transfers, or end-to-end integration tests. A provider host and working partner credentials were not supplied, and the uploaded guide says the API is disabled.
 
 The companion OpenAPI draft is [`openapi/kitepay-private-partner-v1-draft.json`](openapi/kitepay-private-partner-v1-draft.json). It is retained as a draft and is not evidence of deployment or enablement.

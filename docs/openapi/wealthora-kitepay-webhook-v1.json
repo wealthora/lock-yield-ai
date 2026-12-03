@@ -1,0 +1,88 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Wealthora KitePay Callback API",
+    "version": "1.0.0",
+    "description": "Signed KitePay-to-Wealthora transfer event callback. Live use requires KitePay to approve and enable this contract."
+  },
+  "servers": [
+    {
+      "url": "https://rjbdcucejlsegbgqmoao.supabase.co/functions/v1",
+      "description": "Wealthora Supabase Edge Functions"
+    }
+  ],
+  "paths": {
+    "/kitepay-webhook": {
+      "post": {
+        "summary": "Submit a signed KitePay transfer event",
+        "description": "Signs the exact raw body bytes using HMAC-SHA256. Timestamp freshness is five minutes, and each delivery attempt must use a unique UUID nonce. The same eventId may be retried with a fresh nonce without applying the financial change twice.",
+        "parameters": [
+          {
+            "name": "x-wealthora-timestamp",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9]{10}$" }
+          },
+          {
+            "name": "x-wealthora-nonce",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "x-wealthora-signature",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "description": "Lowercase hexadecimal HMAC-SHA256 of the canonical request."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["eventId", "eventType", "reference", "amount", "currency"],
+                "properties": {
+                  "eventId": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]+$" },
+                  "eventType": {
+                    "type": "string",
+                    "enum": [
+                      "withdrawal.processing",
+                      "withdrawal.completed",
+                      "withdrawal.failed",
+                      "withdrawal.cancelled",
+                      "deposit.processing",
+                      "deposit.completed",
+                      "deposit.failed",
+                      "deposit.cancelled",
+                      "deposit.reversed"
+                    ]
+                  },
+                  "reference": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[A-Za-z0-9._:-]+$" },
+                  "amount": { "type": "string", "pattern": "^(?:0|[1-9][0-9]{0,8})(?:\\.[0-9]{1,2})?$", "description": "Positive USD amount with up to two decimal places." },
+                  "currency": { "type": "string", "const": "USD" },
+                  "externalReference": { "type": "string", "minLength": 1, "maxLength": 128 },
+                  "failureReason": { "type": "string", "minLength": 1, "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Event accepted or idempotently replayed." },
+          "400": { "description": "Invalid JSON or event fields." },
+          "401": { "description": "Missing, expired, or invalid signature." },
+          "404": { "description": "Transfer reference not found." },
+          "409": { "description": "Nonce replay or provider event ID conflict." },
+          "413": { "description": "Request body exceeds 32 KiB." },
+          "422": { "description": "Event conflicts with the stored transfer." },
+          "429": { "description": "Rate limit reached; retry with a fresh nonce and backoff." },
+          "503": { "description": "Signing secret or database service unavailable." }
+        }
+      }
+    }
+  }
+}
