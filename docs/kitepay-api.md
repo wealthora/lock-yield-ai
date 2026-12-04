@@ -167,10 +167,10 @@ Supported `eventType` values:
 |---|---|
 | `withdrawal.processing` | Mark a reserved withdrawal as processing |
 | `withdrawal.completed` | Finalize the reserved withdrawal |
-| `withdrawal.failed` / `withdrawal.cancelled` | Release the reserved withdrawal; include `failureReason` when available |
+| `withdrawal.failed` / `withdrawal.cancelled` | Release the reserved withdrawal; `failureReason` is required |
 | `deposit.processing` | Mark an initiated deposit as processing |
 | `deposit.completed` | Credit the existing pending deposit request; `externalReference` is required |
-| `deposit.failed` / `deposit.cancelled` | Decline the pending deposit; include `failureReason` when available |
+| `deposit.failed` / `deposit.cancelled` | Decline the pending deposit; `failureReason` is required |
 | `deposit.reversed` | Compensate a previously completed deposit or mark it for reconciliation if funds are no longer available |
 
 `eventId` is the provider's idempotency identifier and must be 8–128 characters using letters, digits, `.`, `_`, `:`, or `-`. `reference` must be a Wealthora reference returned for that transfer. `amount` must be positive with at most two decimal places; only `USD` is currently supported. The transfer reference, amount, currency, direction, current status, and provider event ID are checked again by Wealthora's atomic database function.
@@ -193,7 +193,7 @@ The response includes `Cache-Control: no-store` and a `requestId`. Credentials, 
 
 #### Required setup
 
-1. Configure the `KITEPAY_INBOUND_WEBHOOK_SECRET` secret in Supabase, then provide the same value to KitePay through its secure partner configuration. Never put it in Wealthora's frontend or source control.
+1. Provide the generated `KITEPAY_INBOUND_WEBHOOK_SECRET` value to KitePay through its secure partner configuration. It is stored in Wealthora's encrypted secret store and must never be placed in frontend code or source control.
 2. Ask KitePay to enable its partner API and confirm that it can deliver the event schema and HMAC contract above to the Wealthora endpoint.
 3. Use a KitePay sandbox host and test credential first. The supplied KitePay guide currently says partner operations and its inbound webhook are disabled.
 4. Do not enable the KitePay payment method or accept production transfers until signature, replay, timeout, failure, reversal, and reconciliation tests pass in the sandbox.
@@ -235,7 +235,7 @@ The presence of the coordination schema in Wealthora does not mean the user-faci
 3. Independently review and approve the HMAC key design, key issuance, rotation, and revocation process.
 4. Confirm which side `deposit` and `withdrawal` refer to, and the currency conversion/accounting rules.
 5. Agree Wealthora's transfer settlement, reservation, failure/release, reversal, and reconciliation behavior.
-6. Define and enable a signed inbound webhook contract before using callbacks; the supplied route is disabled.
+6. KitePay must approve and enable delivery to Wealthora's callback endpoint; KitePay's supplied inbound webhook route is currently disabled.
 7. Resolve Wealthora's current USD-only transfer constraint before supporting any other KitePay currency.
 8. Run end-to-end tests against KitePay's non-production host, including duplicate idempotency keys, replayed signatures, failure, timeout, and reconciliation cases.
 
@@ -243,8 +243,10 @@ The presence of the coordination schema in Wealthora does not mean the user-faci
 
 - Parsed the supplied OpenAPI JSON and reviewed the supplied private developer guide.
 - Cross-checked the documented currencies and integration boundary against the existing Wealthora migration.
-- Confirmed that no KitePay API client or Edge Function is currently present in Wealthora's source tree.
-- Added the Wealthora callback endpoint and contract; automated signature tests and deployed endpoint checks are tracked separately below.
+- Confirmed that Wealthora's signed inbound callback function is deployed; an outbound KitePay API client is not yet present.
+- Added the Wealthora callback endpoint and contract.
+- Passed three Deno tests covering the HMAC-SHA256 vector, exact raw-body canonicalization, and signature comparison.
+- A deployed unsigned POST returned `401 INVALID_SIGNATURE_HEADERS`; no valid transfer callback was simulated against production data.
 - **Not performed:** live KitePay calls, credential validation, sandbox transfers, or end-to-end integration tests. A provider host and working partner credentials were not supplied, and the uploaded guide says the API is disabled.
 
-The companion OpenAPI draft is [`openapi/kitepay-private-partner-v1-draft.json`](openapi/kitepay-private-partner-v1-draft.json). It is retained as a draft and is not evidence of deployment or enablement.
+The Wealthora callback contract is in [`openapi/wealthora-kitepay-webhook-v1.json`](openapi/wealthora-kitepay-webhook-v1.json). KitePay's private API draft is [`openapi/kitepay-private-partner-v1-draft.json`](openapi/kitepay-private-partner-v1-draft.json); it remains a draft and is not evidence of KitePay deployment or enablement.
