@@ -1,1 +1,3 @@
 KitePay money movement must use signed server requests and atomic database functions; store only transfer coordination metadata in the KitePay table and keep Wealthora wallets, request rows, and activities as the financial source of truth to prevent bypasses and duplicate accounting.
+
+KitePay inbound callbacks must verify raw-body HMAC signatures, a five-minute timestamp, and a one-use nonce before invoking transfer accounting, so forged or replayed events cannot move funds.

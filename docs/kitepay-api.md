@@ -183,7 +183,7 @@ For a retry after a timeout, use the same `eventId` and a **new timestamp, nonce
 - `400`: invalid JSON or event fields.
 - `401`: missing, expired, or invalid signature.
 - `404`: transfer reference does not exist.
-- `409`: nonce replay or invalid state transition.
+- `409`: nonce replay or provider event ID conflict.
 - `413`: body exceeds 32 KiB.
 - `422`: amount, currency, direction, or status does not match the stored transfer.
 - `429`: signed callback rate limit reached; retry with a fresh nonce and backoff.

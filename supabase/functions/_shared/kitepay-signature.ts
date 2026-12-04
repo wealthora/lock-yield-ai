@@ -27,7 +27,9 @@ export async function hmacSha256Hex(
     false,
     ["sign"],
   );
-  const digest = await crypto.subtle.sign("HMAC", key, message);
+  const messageCopy = new Uint8Array(new ArrayBuffer(message.byteLength));
+  messageCopy.set(message);
+  const digest = await crypto.subtle.sign("HMAC", key, messageCopy);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

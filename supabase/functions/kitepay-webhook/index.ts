@@ -1,4 +1,5 @@
-import { createClient } from "npm:@supabase/supabase-js@2.33.2";
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.33.2";
 import {
   canonicalRequestBytes,
   constantTimeHexEquals,
@@ -115,7 +116,7 @@ function parsePayload(rawBody: string): WebhookPayload | null {
   return payload as WebhookPayload;
 }
 
-Deno.serve(async (request) => {
+serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return jsonResponse(405, requestId, { error: { code: "METHOD_NOT_ALLOWED", message: "Use POST." } });
